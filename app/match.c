@@ -30,6 +30,8 @@ struct PtLive {
 	double startedMs;
 	/* pong */
 	int x, y, left, right, sl, sr, lost10s;
+	double vx, vy;          /* the ball's speed, court units per update (30 a second) */
+	double pongAt;          /* when the numbers above were last set (pt_now_ms) */
 	long bytesOut, sent, lostTotal;
 	/* battleship */
 	GPtrArray* fleet;            /* cells of this camera's ships */
@@ -101,9 +103,9 @@ static double rtt_p95(PtLive* l) {
 
 double pt_live_elapsed(PtLive* l) { return (pt_now_ms() - l->startedMs) / 1000.0; }
 
-void pt_live_pong(PtLive* l, int bx, int by, int left, int right, int sl, int sr, double rttMs, int lost10s, long bytesOut, long sent, long lostTotal) {
+void pt_live_pong(PtLive* l, int bx, int by, double vx, double vy, int left, int right, int sl, int sr, double rttMs, int lost10s, long bytesOut, long sent, long lostTotal) {
 	g_mutex_lock(&matchLock);
-	l->x = bx; l->y = by; l->left = left; l->right = right; l->sl = sl; l->sr = sr;
+	l->x = bx; l->y = by; l->vx = vx; l->vy = vy; l->pongAt = pt_now_ms(); l->left = left; l->right = right; l->sl = sl; l->sr = sr;
 	if (rttMs > 0 && fabs(rttMs - l->rtt) > 1e-9) rtt_add(l, rttMs);
 	l->lost10s = lost10s; l->bytesOut = bytesOut; l->sent = sent; l->lostTotal = lostTotal;
 	g_mutex_unlock(&matchLock);
@@ -548,6 +550,9 @@ cJSON* pt_match_state_since(long wireSince) {
 	if (strcmp(m->spec.game, "pong") == 0) {
 		cJSON* p = cJSON_AddObjectToObject(o, "pong");
 		cJSON_AddNumberToObject(p, "x", l->x); cJSON_AddNumberToObject(p, "y", l->y);
+		/* speed and age let the page draw the ball between readings: where it is now, not where it was */
+		cJSON_AddNumberToObject(p, "vx", round(l->vx * 10) / 10); cJSON_AddNumberToObject(p, "vy", round(l->vy * 10) / 10);
+		cJSON_AddNumberToObject(p, "ageMs", l->pongAt ? round(pt_now_ms() - l->pongAt) : 0);
 		cJSON_AddNumberToObject(p, "left", l->left); cJSON_AddNumberToObject(p, "right", l->right);
 		cJSON_AddNumberToObject(p, "scoreLeft", l->sl); cJSON_AddNumberToObject(p, "scoreRight", l->sr);
 		cJSON_AddNumberToObject(p, "lost10s", l->lost10s);

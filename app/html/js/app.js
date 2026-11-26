@@ -116,7 +116,7 @@ async function loadDevices(keepEdits) {
 /*==================================================== Play */
 let curTab = 'check';
 let game = 'pong', state = null, wireSeq = 0, matchId = null, polling = null;
-let ball = { x: 5000, y: 5000, tx: 5000, ty: 5000 }, paddles = { l: 5000, r: 5000, tl: 5000, tr: 5000 };
+let ball = { x: 5000, y: 5000, base: null }, paddles = { l: 5000, r: 5000, tl: 5000, tr: 5000 };
 
 function fillOpponents() {
 	const sel = $('#opp'), was = sel.value;
@@ -202,7 +202,8 @@ function drawState(s) {
 		$('#nL').textContent = s.host ? thisName + ' · host' : other + ' · host';
 		$('#nR').textContent = s.host ? other : thisName;
 		$('#sL').textContent = p.scoreLeft; $('#sR').textContent = p.scoreRight;
-		ball.tx = p.x; ball.ty = p.y; paddles.tl = p.left; paddles.tr = p.right;
+		ball.base = { x: p.x, y: p.y, vx: s.playing ? p.vx || 0 : 0, vy: s.playing ? p.vy || 0 : 0, at: performance.now() - (p.ageMs || 0) };
+		paddles.tl = p.left; paddles.tr = p.right;
 		if (!s.playing) { ball.x = p.x; ball.y = p.y; paddles.l = p.left; paddles.r = p.right; }
 	}
 	if (s.battleship) {
@@ -256,7 +257,12 @@ function drawFigs(s) {
 }
 
 /* 10 readings a second while a match plays and the Play tab shows, else one every 2 s */
+let pollBusy = false, pollAgain = false;
 async function poll() {
+	/* one reading at a time: a second loop (a tab change, the browser tab coming back) would let answers
+	 * arrive out of order, and an older ball position drawn after a newer one looks like a bounce mid-court */
+	if (pollBusy) { pollAgain = true; return; }
+	pollBusy = true;
 	clearTimeout(polling);
 	let next = 2000;
 	try {
@@ -267,17 +273,34 @@ async function poll() {
 		if (s.playing === false && state && state.id && polling && !s.playing && lastPlaying) { loadResults(); loadDevices(true); }
 		lastPlaying = !!s.playing;
 	} catch (e) { /* the kit's Live light shows a camera that stops answering */ }
-	polling = setTimeout(poll, next);
+	pollBusy = false;
+	clearTimeout(polling);
+	polling = setTimeout(poll, pollAgain ? 0 : next);
+	pollAgain = false;
 }
 let lastPlaying = false;
 
-/* the ball and paddles glide between readings */
-function animate() {
-	const k = 0.35;
-	ball.x += (ball.tx - ball.x) * k; ball.y += (ball.ty - ball.y) * k;
+/* Where the ball is now: from the last reading, its speed (court units per update, 30 updates a second)
+ * and the reading's age; it bounces off the top and bottom, and stops at a paddle's face (300 and 9700)
+ * until the next reading says whether it was hit or missed. */
+function ballNow(now) {
+	const b = ball.base;
+	if (!b) return { x: ball.x, y: ball.y };
+	const ticks = Math.min(Math.max(0, now - b.at), 300) / 1000 * 30;
+	let x = b.x + b.vx * ticks, y = b.y + b.vy * ticks;
+	if (y < 0) y = -y; else if (y > 10000) y = 20000 - y;
+	if (b.x >= 300 && b.x <= 9700) x = Math.max(300, Math.min(9700, x));
+	return { x, y };
+}
+/* Court units to the picture: the ball touches the left paddle's face (x 30) at 300 and the right one's (x 730) at 9700 */
+const ballLeft = x => 30 + (x - 300) * (730 - 11 - 30) / 9400;
+
+function animate(now) {
+	const k = 0.35, p = ballNow(now || performance.now());
+	if (Math.abs(p.x - ball.x) > 2500 || Math.abs(p.y - ball.y) > 2500) { ball.x = p.x; ball.y = p.y; }   /* a new serve jumps */
+	else { ball.x += (p.x - ball.x) * 0.6; ball.y += (p.y - ball.y) * 0.6; }
 	paddles.l += (paddles.tl - paddles.l) * k; paddles.r += (paddles.tr - paddles.r) * k;
-	if (Math.abs(ball.tx - ball.x) > 3000) ball.x = ball.tx;   /* a new serve jumps */
-	$('#ball').setAttribute('x', (20 + ball.x / 10000 * 715).toFixed(1));
+	$('#ball').setAttribute('x', ballLeft(ball.x).toFixed(1));
 	$('#ball').setAttribute('y', (ball.y / 10000 * 369).toFixed(1));
 	$('#pL').setAttribute('y', (paddles.l / 10000 * 380 - 34).toFixed(1));
 	$('#pR').setAttribute('y', (paddles.r / 10000 * 380 - 34).toFixed(1));

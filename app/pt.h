@@ -141,7 +141,7 @@ int pt_play_pong(PtMatchSpec* m, int fd, const char* peerIp, int peerPort, PtLiv
 int pt_play_battleship(PtMatchSpec* m, int fd, PtLive* live, volatile int* stop, gchar** why);
 
 /* Reports from the games (match.c) */
-void pt_live_pong(PtLive* live, int ballX, int ballY, int left, int right, int scoreL, int scoreR, double rttMs, int lost10s, long bytesOut, long sent, long lostTotal);
+void pt_live_pong(PtLive* live, int ballX, int ballY, double vx, double vy, int left, int right, int scoreL, int scoreR, double rttMs, int lost10s, long bytesOut, long sent, long lostTotal);
 void pt_live_shot(PtLive* live, gboolean mine, const char* cell, const char* result);
 void pt_live_fleet(PtLive* live, const char* const* cells, int n);
 void pt_live_wire(PtLive* live, gboolean fromMe, const char* text, int bytes);

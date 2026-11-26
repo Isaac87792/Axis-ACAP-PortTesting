@@ -46,10 +46,11 @@ static gboolean step(State* s) {
 	s->y += s->vy;
 	if (s->y < 0 || s->y > COURT) { s->vy = -s->vy; s->y = fmax(0, fmin(COURT, s->y)); }
 	if (s->x <= 300 && s->vx < 0) {
-		if (fabs(s->y - s->left) <= SPAN / 2) { s->vx = -s->vx * 1.04; s->vy += (s->y - s->left) / 12; }
+		/* a hit bounces off the paddle's face (x = 300), not wherever this update left the ball */
+		if (fabs(s->y - s->left) <= SPAN / 2) { s->x = 300; s->vx = -s->vx * 1.04; s->vy += (s->y - s->left) / 12; }
 		else if (s->x < 0) { s->sr++; serve(s, -1); return TRUE; }
 	} else if (s->x >= COURT - 300 && s->vx > 0) {
-		if (fabs(s->y - s->right) <= SPAN / 2) { s->vx = -s->vx * 1.04; s->vy += (s->y - s->right) / 12; }
+		if (fabs(s->y - s->right) <= SPAN / 2) { s->x = COURT - 300; s->vx = -s->vx * 1.04; s->vy += (s->y - s->right) / 12; }
 		else if (s->x > COURT) { s->sl++; serve(s, 1); return TRUE; }
 	}
 	s->vx = fmax(-420, fmin(420, s->vx));
@@ -118,6 +119,9 @@ int pt_play_pong(PtMatchSpec* m, int fd, const char* peerIp, int peerPort, PtLiv
 	uint64_t lastEcho = 0;
 	long bytesOut = 0, sent = 0;
 	uint16_t seq = 0;
+	/* joiner: the ball's speed, worked out from the host's last two updates */
+	double jvx = 0, jvy = 0, px = -1, py = 0;
+	uint16_t pseq = 0;
 	gboolean heard = FALSE;
 	double lastHeard = pt_now_ms();
 	double started = pt_now_ms();
@@ -167,6 +171,9 @@ int pt_play_pong(PtMatchSpec* m, int fd, const char* peerIp, int peerPort, PtLiv
 						if (!toLen || memcmp(&to, &from, fl) != 0) { memcpy(&to, &from, fl); toLen = fl; }
 					} else if (!host && d[0] == 'S') {
 						s.x = get16(d + 4); s.y = get16(d + 6);
+						uint16_t sq = get16(d + 2), gap = (uint16_t)(sq - pseq);
+						if (px >= 0 && gap > 0 && gap < 10 && fabs(s.x - px) / gap <= 450) { jvx = (s.x - px) / gap; jvy = (s.y - py) / gap; }
+						if (gap > 0 && gap < 1000) { px = s.x; py = s.y; pseq = sq; } else if (px < 0) { px = s.x; py = s.y; pseq = sq; }
 						s.left = get16(d + 8);
 						s.sl = d[12]; s.sr = d[13];
 						lastEcho = get64(d + 14);
@@ -178,8 +185,8 @@ int pt_play_pong(PtMatchSpec* m, int fd, const char* peerIp, int peerPort, PtLiv
 		}
 		now = pt_now_ms();
 		if (now >= nextShow) {
-			nextShow = now + 100;
-			pt_live_pong(live, (int)s.x, (int)s.y, (int)s.left, (int)(host ? s.right : myPaddle), s.sl, s.sr, rtt, loss_10s(&loss, now), bytesOut, sent, loss.total);
+			nextShow = now + 1000.0 / RATE;   /* every update, so the page draws from fresh numbers */
+			pt_live_pong(live, (int)s.x, (int)s.y, host ? s.vx : jvx, host ? s.vy : jvy, (int)s.left, (int)(host ? s.right : myPaddle), s.sl, s.sr, rtt, loss_10s(&loss, now), bytesOut, sent, loss.total);
 			if (winner) return winner;
 		}
 		if (now < nextTick) continue;
@@ -212,7 +219,7 @@ int pt_play_pong(PtMatchSpec* m, int fd, const char* peerIp, int peerPort, PtLiv
 		if (m->encrypt) { outLen = pt_seal(m->key, d, DLEN, sealed, sizeof(sealed)); out = sealed; }
 		if (outLen > 0 && sendto(fd, out, outLen, 0, (struct sockaddr*)&to, toLen) == outLen) { bytesOut += outLen; sent++; }
 		if (finalLeft > 0 && --finalLeft == 0) {
-			pt_live_pong(live, (int)s.x, (int)s.y, (int)s.left, (int)s.right, s.sl, s.sr, rtt, loss_10s(&loss, now), bytesOut, sent, loss.total);
+			pt_live_pong(live, (int)s.x, (int)s.y, 0, 0, (int)s.left, (int)s.right, s.sl, s.sr, rtt, loss_10s(&loss, now), bytesOut, sent, loss.total);
 			return s.sl > s.sr ? 1 : 2;
 		}
 		(void)started;
