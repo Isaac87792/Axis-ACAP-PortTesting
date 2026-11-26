@@ -55,6 +55,7 @@ Runs at a lower priority than the camera's own work, keeps every list bounded, w
 
 - An Axis camera with an **ARTPEC-8 or newer** chip (aarch64), AXIS OS 12.8 up to AXIS OS 13.
 - Releases are signed, so they install on AXIS OS 13, which accepts signed apps only.
+- **On AXIS OS 12 older than 12.8?** Upgrade to 12.8 or later before you move to AXIS OS 13, then reinstall this app. Older 12.x firmware doesn't keep the app's signature, so after the move to AXIS OS 13 the app shows as unsigned and may not run.
 - Two devices running Port Testing for matches and UDP echo checks; TCP checks work against any device.
 - Both devices' clocks within 2 minutes of each other (the same NTP server on both).
 
