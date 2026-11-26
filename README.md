@@ -1,3 +1,6 @@
+### Tip up front:  
+If you want to download this product already packaged, look under 'Releases' for the latest version. Download it, unblock it if necessary (Right Click Properties, Unblock), upload it to your device, and start it.
+
 # Port Testing
 
 **The fun way to test ports, check latency and look for packet loss.** Your cameras play Pong and Battleship against each other, and every bounce and every shot tells you how the network between them is doing.
