@@ -1,0 +1,10 @@
+{
+	"networks": "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16",
+	"controlPort": 5300,
+	"battleshipPort": 5301,
+	"pongPort": 5302,
+	"defaultMinutes": 5,
+	"longestMinutes": 15,
+	"troubleRttMs": 50,
+	"troubleLossPct": 2
+}

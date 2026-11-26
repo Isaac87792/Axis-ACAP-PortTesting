@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Port Testing</title>
+	<!-- First: sets the light or dark theme before the page is drawn (UI kit 1.4.0) -->
+	<script src="kit/acap-theme.js?v=dev"></script>
+	<!-- ?v= is set to the app version at build time (tools/build-lab.sh), so browsers load new files after an update -->
+	<link rel="stylesheet" href="kit/acap-kit.css?v=dev">
+	<link rel="stylesheet" href="css/app.css?v=dev">
+	<script src="kit/acap-kit.js?v=dev"></script>
+	<script src="js/app.js?v=dev"></script>
+</head>
+<body>
+<div id="kit-top"></div>
+
+<main class="acap-main">
+
+<!-- ============ Port check ============ -->
+<section data-kit-page="check">
+	<section class="acap-panel">
+		<div class="acap-panel-head"><div class="head-l"><h2>Port check</h2><span class="kit-help" data-title="Port check">An instant check from this camera: does an address answer on a port?
+TCP: the camera opens a connection and closes it at once; nothing is sent. Open = it answered, Refused = nothing listens there, No answer = a firewall dropped it or the address is wrong (waits 2 s).
+UDP to a device on the Devices tab that runs Port Testing: it is asked to echo on that port for 5 s, and the echo is timed. UDP to anything else: Closed when the address says the port is unreachable, otherwise No answer, since UDP has no answer of its own.
+Only addresses in the allowed networks (Settings) can be checked.</span></div></div>
+		<form class="row-controls" id="checkForm" autocomplete="off">
+			<label class="f grow"><span>Address</span><input type="text" id="cAddr" list="known" maxlength="253" placeholder="IP address or name" required></label>
+			<datalist id="known"></datalist>
+			<div class="f"><span>Protocol</span><div class="seg" id="proto"><button type="button" class="on" data-p="tcp">TCP</button><button type="button" data-p="udp">UDP</button></div></div>
+			<label class="f port-f"><span>Port</span><input type="number" id="cPort" min="1" max="65535" value="443" required></label>
+			<div class="f"><span>Repeat 10×</span><label class="switch"><input type="checkbox" id="cRep" aria-label="Repeat 10 times"><span class="track"></span></label></div>
+			<div class="go"><button type="submit" class="btn primary" id="cGo">Check</button></div>
+		</form>
+		<table class="plain" id="cTable">
+			<colgroup><col style="width:90px"><col><col style="width:110px"><col style="width:210px"><col class="opt" style="width:30%"></colgroup>
+			<thead><tr><th>Time</th><th>Address</th><th>Port</th><th>Result</th><th class="opt">Details</th></tr></thead>
+			<tbody id="cBody"><tr><td colspan="5" class="hint">No checks yet. Type an address and a port, then press Check.</td></tr></tbody>
+		</table>
+		<p class="inline-help">The last 20 checks stay on this page; each check is also in the log, and a repeated check is kept in Results.</p>
+	</section>
+</section>
+
+<!-- ============ Play ============ -->
+<section data-kit-page="play" hidden>
+	<section class="acap-panel">
+		<div class="acap-panel-head">
+			<div class="head-l"><h2>Match</h2><span class="kit-help" data-title="Match">Two cameras play each other by themselves so you can watch the traffic between them: Pong over UDP, Battleship over TCP. You start a match and watch; it keeps running if you leave the page.
+Pong sends 30 small updates a second each way; a lost one shows as the ball skipping. Battleship sends one short line per shot (SHOT C5, C5 HIT).
+The device you play against hosts the match: it opens its game port for this match only, and only for this camera. With Encrypt off, every move is readable in a capture.</span></div>
+			<div class="head-r"><span class="pill off" id="playing">Not playing</span></div>
+		</div>
+		<div class="row-controls">
+			<label class="f grow"><span>Play against</span><select id="opp"></select></label>
+			<div class="f"><span>Game</span><div class="seg" id="game"><button type="button" class="on" data-g="pong">Pong · UDP</button><button type="button" data-g="battleship">Battleship · TCP</button></div></div>
+			<label class="f"><span>Length</span><select id="minutes"></select></label>
+			<label class="f" id="speedF" hidden><span>Speed</span><select id="speed"><option value="slow">Slow (2 s)</option><option value="normal" selected>Normal (1 s)</option><option value="fast">Fast (0.3 s)</option></select></label>
+			<div class="f"><span>Encrypt</span><label class="switch"><input type="checkbox" id="encrypt" aria-label="Encrypt"><span class="track"></span></label></div>
+			<div class="go"><button type="button" class="btn" id="stop" disabled>Stop</button><button type="button" class="btn primary" id="start">Start</button></div>
+		</div>
+		<div class="where" id="where" hidden></div>
+
+		<div class="play">
+			<div class="court-wrap" id="pongView">
+				<div class="score"><div class="side"><b id="sL">0</b><span class="nm" id="nL">–</span></div><div class="mid">first to 11</div><div class="side r"><b id="sR">0</b><span class="nm" id="nR">–</span></div></div>
+				<svg class="court" viewBox="0 0 760 380" role="img" aria-label="The Pong court">
+					<rect x="0" y="0" width="760" height="380" rx="6" class="c-bg"/>
+					<line x1="380" y1="0" x2="380" y2="380" class="c-net" stroke-width="3" stroke-dasharray="12 10"/>
+					<rect id="pL" x="20" y="156" width="10" height="68" rx="3" class="c-left"/>
+					<rect id="pR" x="730" y="156" width="10" height="68" rx="3" class="c-right"/>
+					<rect id="ball" x="375" y="185" width="11" height="11" rx="2" class="c-ball"/>
+				</svg>
+			</div>
+			<div class="court-wrap" id="bsView" hidden>
+				<div class="boards">
+					<div class="board"><h3><span>This camera's fleet</span> <small id="leftA"></small></h3><div class="grid" id="gA"></div></div>
+					<div class="board"><h3><span id="bB">The other fleet</span> <small id="leftB"></small></h3><div class="grid" id="gB"></div></div>
+				</div>
+				<div class="wire" id="wire" aria-label="What went over the wire, newest first"></div>
+			</div>
+			<div class="figs" id="figs"></div>
+		</div>
+		<div class="ends" id="ended" hidden></div>
+	</section>
+</section>
+
+<!-- ============ Devices ============ -->
+<section data-kit-page="devices" hidden>
+	<section class="acap-panel">
+		<div class="acap-panel-head">
+			<div class="head-l"><h2>Devices</h2><span class="kit-help" data-title="Devices">The devices this camera may play and check against. Each needs Port Testing running and the same pair code typed on both, and each must list the other.
+Up to 20. The pair code signs every invite, so only a device with the same code can start a match here. It is never shown again after saving and never copied to other cameras.
+Test sends a signed hello on the invite port and shows the round trip. Every device is greeted this way every 30 s.</span></div>
+			<div class="head-r"><button type="button" class="btn subtle" id="log-btn">Log</button><button type="button" class="btn" id="add">+ Add</button></div>
+		</div>
+		<div id="items"></div>
+		<div id="foot"></div>
+	</section>
+	<section id="log"></section>
+</section>
+
+<!-- ============ Results ============ -->
+<section data-kit-page="results" hidden>
+	<section class="acap-panel">
+		<div class="acap-panel-head"><div class="head-l"><h2>Results</h2><span class="kit-help" data-title="Results">The last 50 matches and repeated port checks, kept 30 days. Round trip is from this camera to the other and back. IP and port are where the match was played: the hosting device's game port.</span></div>
+			<div class="head-r"><button type="button" class="btn subtle" id="rExport">Export CSV</button><button type="button" class="btn subtle danger" id="rClear">Clear</button></div></div>
+		<table class="plain" id="rTable">
+			<colgroup><col style="width:118px"><col><col style="width:120px" class="opt2"><col style="width:96px"><col style="width:96px"><col style="width:22%"><col style="width:64px" class="opt"><col style="width:120px" class="opt"><col style="width:60px" class="opt"></colgroup>
+			<thead><tr><th>When</th><th>Against</th><th class="opt2">IP</th><th>Port</th><th>Test</th><th>Result</th><th class="opt">Length</th><th class="opt">Round trip avg / worst</th><th class="opt">Lost</th></tr></thead>
+			<tbody id="rBody"></tbody>
+		</table>
+	</section>
+</section>
+
+<!-- ============ Settings ============ -->
+<section data-kit-page="settings" hidden>
+	<section class="acap-panel">
+		<div class="acap-panel-head"><div class="head-l"><h2>Settings</h2></div></div>
+		<div class="form">
+			<div class="section">Network</div>
+			<div class="lbl"><label for="sNet">Allowed networks</label><span class="kit-help" data-title="Allowed networks">Matches, invites and port checks only go to and come from these addresses. Networks as 10.4.0.0/16, ranges as 10.4.127.1-10.4.127.50, or single addresses, separated by commas.</span></div>
+			<input type="text" id="sNet" maxlength="2000">
+			<div class="lbl">Ports<span class="kit-help" data-title="Ports">Invites: TCP, always open while the app runs, answering only listed devices with the right pair code. Battleship (TCP) and Pong (UDP) open on the hosting device only while a match lasts. Use the same ports on every device.</span></div>
+			<div class="inline"><span class="hint">Invites TCP</span><input type="number" id="sCtl" min="1024" max="65535" class="num5"><span class="hint">Battleship TCP</span><input type="number" id="sBs" min="1024" max="65535" class="num5"><span class="hint">Pong UDP</span><input type="number" id="sPong" min="1024" max="65535" class="num5"></div>
+			<div class="section">Matches</div>
+			<div class="lbl"><label for="sDef">Usual match length</label></div><select id="sDef" class="sel-s"></select>
+			<div class="lbl"><label for="sLong">Longest match</label></div><select id="sLong" class="sel-s"></select>
+			<div class="section">Link trouble event</div>
+			<div class="lbl">On when<span class="kit-help" data-title="Link trouble">The Link trouble camera event turns on while either limit is passed for 10 s in a match, or when a device stops answering 3 hellos in a row, and off again when both are back under for 10 s. Data Bender can send it to your VMS under any name.</span></div>
+			<div class="inline"><span class="hint">round trip over</span><input type="number" id="sRtt" min="1" max="60000" class="num4"><span class="hint">ms, or lost over</span><input type="number" id="sLoss" min="0" max="100" step="0.1" class="num4"><span class="hint">% of updates</span></div>
+		</div>
+		<div id="foot2"></div>
+	</section>
+
+	<section class="acap-panel">
+		<div class="acap-panel-head"><div class="head-l"><h2>Works with your other apps</h2><span class="kit-help" data-title="Works with your other apps">Each part works only when the other app is installed and running, and Port Testing works the same without them.</span></div></div>
+		<div class="works">
+			<div class="kit-tile"><h3 id="wDB"></h3><ul>
+				<li>Camera events: <code>Match playing</code>, <code>Link trouble</code>, <code>Match won</code></li>
+				<li>Fields for its Context: <code>{field:camera}</code> <code>{field:game}</code> <code>{field:rtt_ms}</code> <code>{field:lost}</code> <code>{field:score}</code></li>
+				<li>A Data Bender rule can start a match or a port check here</li></ul></div>
+			<div class="kit-tile"><h3 id="wRM"></h3><ul>
+				<li>Round trip, loss and refusals per device in its graphs and send-out</li>
+				<li>Alerts on link round trip and loss</li>
+				<li>Match times marked on its Network graphs</li></ul></div>
+		</div>
+	</section>
+
+	<!-- Copy settings to other cameras: export, import, undo (Kit.configio) -->
+	<section id="copy"></section>
+</section>
+</main>
+</body>
+</html>
