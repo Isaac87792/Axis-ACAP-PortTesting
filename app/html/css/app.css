@@ -1,5 +1,8 @@
 /* Port Testing: only what this page adds to the UI kit. Colours are kit tokens only (light and dark). */
 
+/* The kit's overflow-x: hidden on html and body stops the top bar from sticking; clip keeps both
+ * (until kit 1.4.1, which has this and the two rules below) */
+html, body { overflow-x: clip; }
 /* Every page starts with its box, a small gap below the bar; intro text lives in each box's Help (i) */
 .acap-main { padding-top: 17px; }
 [data-kit-page] > .acap-panel:first-child { margin-top: 0; }

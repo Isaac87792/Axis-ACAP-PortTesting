@@ -52,6 +52,21 @@ for ARCH in "${ARCHES[@]}"; do
 		acap-build . -a 'settings/settings.json' -a 'settings/events.json'
 	"
 	umount "$SDK/proc"
+	# AXIS OS 13 refuses to start an app whose binary asks for an executable stack (GNU_STACK RWE):
+	# fail the build instead of shipping one
+	READELF=$(command -v readelf || true)
+	[ -n "$READELF" ] || READELF=$(ls "$SDK"/opt/axis/acapsdk/sysroots/x86_64-pokysdk-linux/usr/bin/*/*-readelf 2>/dev/null | head -1)
+	[ -n "$READELF" ] || { echo "No readelf found to check for an executable stack" >&2; exit 3; }
+	BAD=0
+	while IFS= read -r -d '' F; do
+		head -c 4 "$F" | grep -q $'\x7fELF' || continue
+		if "$READELF" -lW "$F" 2>/dev/null | grep GNU_STACK | grep -q RWE; then
+			echo "Executable stack in ${F#$WORK/}: AXIS OS 13 will not start it" >&2
+			BAD=1
+		fi
+	done < <(find "$WORK" -type f ! -name '*.eap' -print0)
+	[ "$BAD" -eq 0 ] || exit 4
+	echo "== No executable stack"
 	cp "$WORK"/*.eap "$PWD/"
 	rm -rf "$WORK"
 	trap - EXIT
