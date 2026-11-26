@@ -1,24 +1,5 @@
 /* Port Testing: only what this page adds to the UI kit. Colours are kit tokens only (light and dark). */
 
-/* The kit's overflow-x: hidden on html and body stops the top bar from sticking; clip keeps both
- * (until kit 1.4.1, which has this and the two rules below) */
-html, body { overflow-x: clip; }
-/* Every page starts with its box, a small gap below the bar; intro text lives in each box's Help (i) */
-.acap-main { padding-top: 17px; }
-[data-kit-page] > .acap-panel:first-child { margin-top: 0; }
-/* A box whose top touches the bar above it (scrolled up under it) gets square top corners there */
-.acap-panel.docked { border-top-left-radius: 0; border-top-right-radius: 0; }
-/* Resource bar: values keep their room, so the bar doesn't move when a number changes.
- * The same rules as UI kit 1.4.2 (Data Bender 1.6.1); drop them when this app takes that kit. */
-.rb b, .rb em { display: inline-block; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-.rb b { min-width: 5.5ch; }
-.rb em { min-width: 6.5ch; }
-.rb[data-k="mem"] em { min-width: 8ch; }
-.rb[data-k="net"] b { min-width: 12ch; }
-.rb[data-k="temp"] b { min-width: 8ch; }
-.rb[data-k="sd"] b { min-width: 7.5ch; }
-.rb em:empty, .rb[data-k] em:empty { display: none; }
-
 .row-controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
 .row-controls .f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .row-controls .f > span { color: var(--text-2); font-size: 13px; }

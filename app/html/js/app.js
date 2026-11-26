@@ -21,15 +21,6 @@ let codes = {};                         /* new pair codes typed since the last s
 let setup = {};
 let table, foot, foot2, log, copy;
 
-/*==================================================== square top corners while a box touches the bar */
-function dock() {
-	const bar = $('#kit-top'), edge = bar ? bar.getBoundingClientRect().bottom : 0;
-	$$('.acap-panel').forEach(p => {
-		const r = p.getBoundingClientRect();
-		p.classList.toggle('docked', r.height > 0 && r.top <= edge + 1 && r.bottom > edge);
-	});
-}
-
 /*==================================================== Devices */
 const changed = d => { const s = savedDevices.find(x => x.id === d.id); return !s || s.name !== d.name || s.address !== d.address || s.enabled !== d.enabled || !!codes[d.id]; };
 function markDirty() {
@@ -389,7 +380,7 @@ function drawWorks() {
 /*==================================================== start */
 document.addEventListener('DOMContentLoaded', () => {
 	Kit.start({ name: 'Port Testing', tabs: [{ id: 'check', label: 'Port check' }, { id: 'play', label: 'Play' }, { id: 'devices', label: 'Devices' }, { id: 'results', label: 'Results' }, { id: 'settings', label: 'Settings' }],
-		onTab(id) { curTab = id; setTimeout(dock, 0); if (id === 'play') poll(); if (id === 'results') loadResults(); if (id === 'devices') loadDevices(true).catch(() => {}); } });
+		onTab(id) { curTab = id; if (id === 'play') poll(); if (id === 'results') loadResults(); if (id === 'devices') loadDevices(true).catch(() => {}); } });
 
 	table = Kit.items($('#items'), {
 		noun: 'device', nameLabel: 'Device',
@@ -434,8 +425,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	$('#rExport').onclick = exportResults;
 	$('#rClear').onclick = clearResults;
 
-	window.addEventListener('scroll', dock, { passive: true });
-	window.addEventListener('resize', dock);
 	Kit.onApps(() => { drawWorks(); table.render(devices); });
 	document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
@@ -447,6 +436,5 @@ document.addEventListener('DOMContentLoaded', () => {
 	poll();
 	setInterval(() => { if (!foot.isDirty() && curTab === 'devices' && !document.hidden) loadDevices(true).catch(() => {}); }, 10000);
 	requestAnimationFrame(animate);
-	setTimeout(dock, 300);
 });
 })();
