@@ -148,6 +148,7 @@ cJSON* pt_cameras_json(gboolean withLive) {
 			if (c->seenAt) cJSON_AddNumberToObject(o, "seenAt", (double)c->seenAt);
 			const char* ip = g_hash_table_lookup(ips, c->id);
 			if (ip) cJSON_AddStringToObject(o, "ip", ip);
+			if (c->clockKnown) cJSON_AddNumberToObject(o, "clockGapS", c->clockGapS);
 		}
 		cJSON_AddItemToArray(list, o);
 	}
@@ -358,16 +359,35 @@ static cJSON* verify_line(const char* line, const char* code) {
 	return msg;
 }
 
-static gboolean fresh(cJSON* msg) {
+gchar* pt_gap_words(double seconds) {
+	long s = (long)(seconds < 0 ? -seconds : seconds) ;
+	if (s < 60) return g_strdup_printf("%ld s", s);
+	if (s < 3600) return s % 60 ? g_strdup_printf("%ld min %ld s", s / 60, s % 60) : g_strdup_printf("%ld min", s / 60);
+	if (s < 86400) return g_strdup_printf("%ld h %ld min", s / 3600, s % 3600 / 60);
+	return g_strdup_printf("%ld days", s / 86400);
+}
+
+static __thread double lastGap = 0;
+static __thread gboolean lastGapKnown = FALSE;
+
+gboolean pt_control_clock_gap(double* gapS) {
+	if (lastGapKnown && gapS) *gapS = lastGap;
+	return lastGapKnown;
+}
+
+/* 0 fresh, 1 its clock is too far from this one's (*gap = its minus ours), 2 sent twice or no nonce */
+static int fresh(cJSON* msg, double* gap) {
 	double t = cJSON_GetNumberValue(cJSON_GetObjectItem(msg, "t"));
 	const char* n = cJSON_GetStringValue(cJSON_GetObjectItem(msg, "n"));
 	gint64 now = g_get_real_time() / G_USEC_PER_SEC;
-	if (!n || strlen(n) < 16 || strlen(n) > 64 || t < now - 120 || t > now + 120) return FALSE;
-	gboolean ok = TRUE;
+	*gap = t - (double)now;
+	if (!n || strlen(n) < 16 || strlen(n) > 64) return 2;
+	if (t < now - CLOCK_LIMIT_S || t > now + CLOCK_LIMIT_S) return 1;
+	int ok = 0;
 	g_mutex_lock(&nonceLock);
 	for (int i = 0; i < NONCES; i++)
-		if (nonceSeen[i] && now - nonceAt[i] < 300 && strcmp(nonceSeen[i], n) == 0) ok = FALSE;
-	if (ok) {
+		if (nonceSeen[i] && now - nonceAt[i] < 300 && strcmp(nonceSeen[i], n) == 0) ok = 2;
+	if (ok == 0) {
 		g_free(nonceSeen[nonceNext]);
 		nonceSeen[nonceNext] = g_strdup(n);
 		nonceAt[nonceNext] = now;
@@ -389,6 +409,7 @@ cJSON* pt_control_call(const char* address, const char* pairCode, cJSON* request
 	pt_settings(&s);
 	cJSON_AddNumberToObject(request, "v", 1);
 	stamp(request);
+	lastGapKnown = FALSE;
 	const char* nonce = cJSON_GetStringValue(cJSON_GetObjectItem(request, "n"));
 	gchar* line = sign_line(pairCode, request);
 	double t0 = pt_now_ms();
@@ -410,11 +431,25 @@ cJSON* pt_control_call(const char* address, const char* pairCode, cJSON* request
 			if (!answer) {
 				cJSON* plain = cJSON_Parse(got);
 				const char* w = cJSON_GetStringValue(cJSON_GetObjectItem(plain, "why"));
-				*why = g_strdup(w && strcmp(w, "pair") == 0 ? "Wrong pair code" : w && strcmp(w, "unknown") == 0 ? "That camera doesn't list this one, or lists another address" : "The answer was not signed with the pair code");
+				cJSON* theirNow = cJSON_GetObjectItem(plain, "now");
+				if (w && strcmp(w, "clock") == 0 && cJSON_IsNumber(theirNow)) {
+					lastGap = theirNow->valuedouble - (double)(g_get_real_time() / G_USEC_PER_SEC);
+					lastGapKnown = TRUE;
+					gchar* g = pt_gap_words(lastGap);
+					*why = g_strdup_printf("Clocks %s apart: the limit is %d min. Set both devices to the same NTP server", g, CLOCK_LIMIT_S / 60);
+					g_free(g);
+				} else
+					*why = g_strdup(w && strcmp(w, "pair") == 0 ? "Wrong pair code" : w && strcmp(w, "unknown") == 0 ? "That camera doesn't list this one, or lists another address" :
+					                w && strcmp(w, "stale") == 0 ? "The message was refused as sent twice" : "The answer was not signed with the pair code");
 				cJSON_Delete(plain);
 			} else {
 				const char* re = cJSON_GetStringValue(cJSON_GetObjectItem(answer, "re"));
 				if (!re || strcmp(re, nonce) != 0) { cJSON_Delete(answer); answer = NULL; *why = g_strdup("The answer was for another message"); }
+				else {
+					/* its answer carries its clock: keep the gap, rounded to the whole seconds both sides use */
+					cJSON* t = cJSON_GetObjectItem(answer, "t");
+					if (cJSON_IsNumber(t)) { lastGap = t->valuedouble - (double)(g_get_real_time() / G_USEC_PER_SEC); lastGapKnown = TRUE; }
+				}
 			}
 			g_free(got);
 		}
@@ -426,6 +461,26 @@ cJSON* pt_control_call(const char* address, const char* pairCode, cJSON* request
 }
 
 /*------------------------------------------------------------ hellos: who answers, and how fast */
+/* Keeps what a hello found: state, round trip, and how far apart the two clocks are */
+static void note_hello(const char* id, cJSON* ans, double rtt, const char* why) {
+	double gap = 0;
+	gboolean gapKnown = pt_control_clock_gap(&gap);
+	g_mutex_lock(&camLock);
+	PtCamera* c = find_locked(id);
+	if (c) {
+		if (gapKnown) { c->clockGapS = gap; c->clockKnown = TRUE; }
+		if (ans) {
+			c->rttMs = rtt; c->seenAt = g_get_real_time() / G_USEC_PER_SEC; c->failed = 0;
+			set_state(c, cJSON_IsTrue(cJSON_GetObjectItem(ans, "busy")) ? "Busy" : "Reachable");
+		} else {
+			c->failed++;
+			set_state(c, why && g_str_has_prefix(why, "Clocks") ? "Clocks apart" : why && strstr(why, "pair") ? "Wrong pair code" :
+			             why && strstr(why, "doesn't list") ? "Not listed there" : why && strstr(why, "not running") ? "App not running" : "Not answering");
+		}
+	}
+	g_mutex_unlock(&camLock);
+}
+
 static void hello_one(const char* id) {
 	gchar* name = NULL; gchar* ip = NULL; gchar* code = NULL; gchar* why = NULL;
 	const char* state;
@@ -443,19 +498,7 @@ static void hello_one(const char* id) {
 	cJSON_AddStringToObject(req, "op", "hello");
 	cJSON* ans = pt_control_call(ip, code, req, 2000, &rtt, &why);
 	cJSON_Delete(req);
-	g_mutex_lock(&camLock);
-	PtCamera* c = find_locked(id);
-	if (c) {
-		if (ans) {
-			c->rttMs = rtt; c->seenAt = g_get_real_time() / G_USEC_PER_SEC; c->failed = 0;
-			set_state(c, cJSON_IsTrue(cJSON_GetObjectItem(ans, "busy")) ? "Busy" : "Reachable");
-		} else {
-			c->failed++;
-			set_state(c, why && strstr(why, "pair") ? "Wrong pair code" : why && strstr(why, "doesn't list") ? "Not listed there" :
-			             why && strstr(why, "not running") ? "App not running" : "Not answering");
-		}
-	}
-	g_mutex_unlock(&camLock);
+	note_hello(id, ans, rtt, why);
 	cJSON_Delete(ans);
 	g_free(why); g_free(name); g_free(ip); g_free(code);
 }
@@ -490,13 +533,7 @@ double pt_peers_hello_sync(const char* id, gchar** why) {
 	double rtt = -1;
 	cJSON* ans = pt_control_call(ip, code, req, 2000, &rtt, why);
 	cJSON_Delete(req);
-	g_mutex_lock(&camLock);
-	PtCamera* c = find_locked(id);
-	if (c) {
-		if (ans) { c->rttMs = rtt; c->seenAt = g_get_real_time() / G_USEC_PER_SEC; c->failed = 0; set_state(c, "Reachable"); }
-		else { c->failed++; set_state(c, *why && strstr(*why, "pair") ? "Wrong pair code" : "Not answering"); }
-	}
-	g_mutex_unlock(&camLock);
+	note_hello(id, ans, rtt, *why);
 	gboolean ok = ans != NULL;
 	cJSON_Delete(ans);
 	g_free(ip); g_free(code);
@@ -595,12 +632,36 @@ static void handle(int fd, const char* fromIp) {
 		g_free(d);
 		return;
 	}
-	if (!fresh(msg)) {
-		answer_plain(fd, "stale");
-		kit_log(name, "Refused a message", "too old, or sent twice", NULL);
+	double gap = 0;
+	int fr = fresh(msg, &gap);
+	if (fr == 1) {
+		/* its clock is too far from this one's: say so, with this camera's time, so the sender can tell how far */
+		gchar* line = g_strdup_printf("{\"ok\":false,\"why\":\"clock\",\"now\":%lld}", (long long)(g_get_real_time() / G_USEC_PER_SEC));
+		pt_line_write(fd, line);
+		g_free(line);
+		gchar* g = pt_gap_words(gap);
+		gchar* d = g_strdup_printf("its clock is %s %s this camera's; the limit is %d min. Set both devices to the same NTP server.", g, gap > 0 ? "ahead of" : "behind", CLOCK_LIMIT_S / 60);
+		kit_log(name, "Refused a message", d, NULL);
+		g_free(g); g_free(d);
+		g_mutex_lock(&camLock);
+		PtCamera* c = find_locked(id);
+		if (c) { c->clockGapS = gap; c->clockKnown = TRUE; set_state(c, "Clocks apart"); }
+		g_mutex_unlock(&camLock);
 		cJSON_Delete(msg); g_free(code); g_free(id); g_free(name);
 		return;
 	}
+	if (fr) {
+		answer_plain(fd, "stale");
+		kit_log(name, "Refused a message", "sent twice (a replay)", NULL);
+		cJSON_Delete(msg); g_free(code); g_free(id); g_free(name);
+		return;
+	}
+	g_mutex_lock(&camLock);
+	{
+		PtCamera* c = find_locked(id);
+		if (c) { c->clockGapS = gap; c->clockKnown = TRUE; }
+	}
+	g_mutex_unlock(&camLock);
 	const char* op = cJSON_GetStringValue(cJSON_GetObjectItem(msg, "op"));
 	cJSON* ans = cJSON_CreateObject();
 	cJSON_AddStringToObject(ans, "re", cJSON_GetStringValue(cJSON_GetObjectItem(msg, "n")));

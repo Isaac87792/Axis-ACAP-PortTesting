@@ -12,6 +12,9 @@ const two = n => String(n).padStart(2, '0');
 const clock = t => { const d = new Date(t * 1000); return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()); };
 const mmss = s => Math.floor(s / 60) + ':' + two(Math.floor(s % 60));
 const ms = v => v == null || v < 0 ? '–' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms';
+/* The same limits as the camera side (pt.h CLOCK_LIMIT_S, CLOCK_WARN_S) */
+const CLOCK_LIMIT_MIN = 2, CLOCK_WARN_S = 60;
+const gapWords = s => { s = Math.round(Math.abs(s)); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) + ' s' : '') : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min'; };
 
 let devices = [], savedDevices = [];   /* what the page shows, and what the camera has */
 let codes = {};                         /* new pair codes typed since the last save, by id */
@@ -40,8 +43,16 @@ function status(d) {
 	if (changed(d)) return { word: 'Not saved', tip: 'Press Save to start using these changes.' };
 	if (!d.pairSet) return { word: 'Waiting', extra: 'No pair code', tip: 'Type the same pair code here and on that device.' };
 	const ago = d.seenAt ? Math.max(0, Math.round(Date.now() / 1000 - d.seenAt)) : null;
+	const gap = d.clockGapS != null ? Math.abs(d.clockGapS) : null;
+	const clockFix = ' Signed messages more than ' + CLOCK_LIMIT_MIN + ' minutes off the receiving device\'s clock are refused, so a recorded message can\'t be replayed. Keep the clocks within ' +
+		CLOCK_LIMIT_MIN + ' minutes of each other (best within a few seconds): set both devices to the same NTP server in their Date and time settings.';
+	if (d.state === 'Clocks apart' || (gap != null && gap > CLOCK_LIMIT_MIN * 60 && d.state !== 'Reachable' && d.state !== 'Busy'))
+		return { word: 'Problem', extra: gap != null ? 'Clocks ' + gapWords(gap) + ' apart' : 'Clocks too far apart',
+			tip: 'Its clock is ' + (gap != null ? gapWords(gap) + ' ' + (d.clockGapS > 0 ? 'ahead of' : 'behind') + ' this camera\'s' : 'too far from this camera\'s') + ', more than the ' + CLOCK_LIMIT_MIN + ' minutes allowed.' + clockFix };
+	if ((d.state === 'Reachable' || d.state === 'Busy') && gap != null && gap >= CLOCK_WARN_S)
+		return { word: 'Waiting', extra: 'Clocks ' + gapWords(gap) + ' apart', tip: 'It answers, but its clock is ' + gapWords(gap) + ' ' + (d.clockGapS > 0 ? 'ahead of' : 'behind') + ' this camera\'s, close to the ' + CLOCK_LIMIT_MIN + ' minutes allowed.' + clockFix };
 	switch (d.state) {
-		case 'Reachable': return { word: 'Listening', extra: ago != null ? 'answered ' + (ago < 60 ? ago + ' s' : Math.round(ago / 60) + ' min') + ' ago' : 'Reachable', tip: 'It answered a signed hello.' };
+		case 'Reachable': return { word: 'Listening', extra: ago != null ? 'answered ' + (ago < 60 ? ago + ' s' : Math.round(ago / 60) + ' min') + ' ago' : 'Reachable', tip: 'It answered a signed hello.' + (gap != null ? ' Clocks ' + gapWords(gap) + ' apart.' : '') };
 		case 'Busy': return { word: 'Triggered', extra: 'Playing a match', tip: 'It is playing a match now.' };
 		case 'Checking': return { word: 'Waiting', extra: 'Checking…', tip: 'A hello is on its way.' };
 		case 'Wrong pair code': return { word: 'Problem', extra: 'Wrong pair code', tip: 'It answered, but its pair code is different. Type the same code on both devices.' };

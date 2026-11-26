@@ -77,7 +77,17 @@ typedef struct {
 	double rttMs;     /* last hello, -1 none */
 	gint64 seenAt;    /* unix seconds of the last good answer */
 	int failed;       /* hellos in a row that got no good answer */
+	double clockGapS; /* its clock minus this camera's, in seconds (when clockKnown) */
+	gboolean clockKnown;
 } PtCamera;
+
+/* Signed messages more than this far from the receiver's clock are refused, so a recorded message
+ * can't be played again later. Devices warn from CLOCK_WARN_S on. */
+#define CLOCK_LIMIT_S 120
+#define CLOCK_WARN_S  60
+gchar* pt_gap_words(double seconds);             /* "4 min 34 s" */
+/* After pt_control_call on the same thread: the other device's clock minus this one's, when its answer said */
+gboolean pt_control_clock_gap(double* gapS);
 
 void pt_peers_init(void);
 cJSON* pt_cameras_json(gboolean withLive);       /* for the page and configio (never the pair codes) */

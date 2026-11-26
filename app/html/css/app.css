@@ -8,6 +8,13 @@ html, body { overflow-x: clip; }
 [data-kit-page] > .acap-panel:first-child { margin-top: 0; }
 /* A box whose top touches the bar above it (scrolled up under it) gets square top corners there */
 .acap-panel.docked { border-top-left-radius: 0; border-top-right-radius: 0; }
+/* Resource bar: values keep their room, so the bar doesn't move when a number changes (until the kit has it) */
+.rb b, .rb em { display: inline-block; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rb b { min-width: 4.4em; }
+.rb em { min-width: 5em; }
+.rb[data-k="net"] b { min-width: 6.6em; }
+.rb[data-k="temp"] b { min-width: 4.2em; }
+.rb em:empty { display: none; }
 
 .row-controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
 .row-controls .f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

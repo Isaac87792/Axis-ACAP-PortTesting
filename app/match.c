@@ -666,7 +666,7 @@ cJSON* pt_metrics_json(void) {
 				if (g_strcmp0(cJSON_GetStringValue(cJSON_GetObjectItem(r, "camera")), name) != 0 || !cJSON_GetObjectItem(r, "game")) continue;
 				if (p95 < 0 && cJSON_GetObjectItem(r, "rttP95Ms")) p95 = cJSON_GetNumberValue(cJSON_GetObjectItem(r, "rttP95Ms"));
 				if (lostPct < 0 && cJSON_GetObjectItem(r, "lostPct")) lostPct = cJSON_GetNumberValue(cJSON_GetObjectItem(r, "lostPct"));
-				break;
+				if (p95 >= 0 && lostPct >= 0) break;   /* loss comes from the newest Pong match, round trip from the newest match */
 			}
 		}
 		if (rtt >= 0) cJSON_AddNumberToObject(l, "rttMs", round(rtt * 10) / 10);
